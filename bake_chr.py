@@ -63,7 +63,7 @@ while time.time() - start < 180:
         buf = b""
     elif step == 5 and b"] >" in buf:
         time.sleep(2)
-        with open("/chr/init.rsc", "r") as f:
+        with open("/chr/init_drive/init.rsc", "r") as f:
             for raw_line in f:
                 line = raw_line.strip()
                 if not line or line.startswith("#"):
