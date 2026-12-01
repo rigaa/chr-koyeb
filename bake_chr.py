@@ -6,12 +6,16 @@ proc = subprocess.Popen(
     [
         "qemu-system-x86_64",
         "-nographic",
-        "-m", "256M",
+        "-vga", "none",
+        "-machine", "pc,accel=tcg,usb=off,vmport=off",
+        "-m", "128M",
         "-smp", "1",
-        "-cpu", "qemu64",
-        "-drive", "file=/chr/chr.img,format=raw,index=0,media=disk",
+        "-cpu", "max",
+        "-drive", "file=/chr/chr.img,if=virtio,format=raw,cache=unsafe,aio=threads",
         "-netdev", "user,id=net0",
-        "-device", "virtio-net-pci,netdev=net0",
+        "-device", "virtio-net-pci,netdev=net0,romfile=",
+        "-object", "rng-random,id=rng0,filename=/dev/urandom",
+        "-device", "virtio-rng-pci,rng=rng0",
     ],
     stdin=subprocess.PIPE,
     stdout=subprocess.PIPE,
@@ -22,6 +26,15 @@ proc = subprocess.Popen(
 buf = b""
 step = 0
 start = time.time()
+
+HARDENING_CMDS = [
+    "/system package disable wireless,ipv6,hotspot,mpls",
+    "/ip service disable telnet,ftp,www,api-ssl",
+    "/ip neighbor discovery-settings set discover-interface-list=none",
+    "/tool mac-server set allowed-interface-list=none",
+    "/tool mac-server mac-winbox set allowed-interface-list=none",
+    "/system logging set [find action=disk] action=memory",
+]
 
 while time.time() - start < 180:
     ch = proc.stdout.read(1)
@@ -62,7 +75,11 @@ while time.time() - start < 180:
         step = 5
         buf = b""
     elif step == 5 and b"] >" in buf:
-        time.sleep(2)
+        time.sleep(1.5)
+        for cmd in HARDENING_CMDS:
+            proc.stdin.write((cmd + "\r").encode())
+            proc.stdin.flush()
+            time.sleep(0.2)
         with open("/chr/init_drive/init.rsc", "r") as f:
             for raw_line in f:
                 line = raw_line.strip()
@@ -71,12 +88,6 @@ while time.time() - start < 180:
                 proc.stdin.write((line + "\r").encode())
                 proc.stdin.flush()
                 time.sleep(0.15)
-        time.sleep(2)
-        proc.stdin.write(b"/system script print\r")
-        proc.stdin.flush()
-        time.sleep(1)
-        proc.stdin.write(b"/system scheduler print\r")
-        proc.stdin.flush()
         time.sleep(2)
         proc.stdin.write(b"/system shutdown\r")
         proc.stdin.flush()
