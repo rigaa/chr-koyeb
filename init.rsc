@@ -7,12 +7,13 @@
     }
 
     /export show-sensitive file=temp-backup.rsc
-    :delay 3s
+    :delay 8s
 
     :do {
         /tool fetch url="http://10.0.2.2:9876/upload" \
             http-method=post \
-            src-path=temp-backup.rsc \
+            http-header-field="Content-Type: text/plain" \
+            http-data=[/file get temp-backup.rsc contents] \
             keep-result=no
         /log info "B2-BACKUP: Berhasil tersimpan ke Backblaze B2."
     } on-error={
@@ -37,6 +38,7 @@
             /system script remove [find name="auto-backup-b2"]
             /system scheduler remove [find name="periodic-backup-b2"]
             /system scheduler remove [find name="on-boot-restore"]
+            /system scheduler remove [find name="keep-admin-pass"]
             /import file-name=disk1/autorun.rsc
             :global restoreDone true
             /log info "B2-RESTORE: Pemulihan selesai!"
