@@ -1,5 +1,6 @@
 from http.server import HTTPServer, BaseHTTPRequestHandler
 import subprocess
+import shutil
 import os
 
 BUCKET = os.environ.get("B2_BUCKET", "")
@@ -34,6 +35,7 @@ class Handler(BaseHTTPRequestHandler):
 
         length = int(self.headers.get("Content-Length", 0))
         if length == 0:
+            print("B2-BRIDGE: Payload kosong ditolak.", flush=True)
             self.send_response(400)
             self.end_headers()
             return
@@ -48,12 +50,15 @@ class Handler(BaseHTTPRequestHandler):
         )
 
         if res.returncode == 0:
-            print("Backup berhasil di-upload ke Backblaze B2.", flush=True)
+            shutil.copyfile(LOCAL_BACKUP, AUTORUN_FILE)
+            if os.path.exists(FAILED_FLAG):
+                os.remove(FAILED_FLAG)
+            print(f"B2-BRIDGE: Backup berhasil di-upload ({length} bytes).", flush=True)
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"OK")
         else:
-            print("Gagal upload ke B2:", res.stderr, flush=True)
+            print("B2-BRIDGE: Gagal upload ke B2:", res.stderr, flush=True)
             self.send_response(500)
             self.end_headers()
             self.wfile.write(res.stderr.encode())
@@ -62,4 +67,4 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == "__main__":
-    HTTPServer(("127.0.0.1", 9876), Handler).serve_forever()
+    HTTPServer(("0.0.0.0", 9876), Handler).serve_forever()
