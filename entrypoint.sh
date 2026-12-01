@@ -56,16 +56,23 @@ fi
 # 5. Siapkan virtual drive FAT32 untuk CHR (terbaca sebagai disk1)
 mkdir -p /tmp/config_drive
 
-# 6. Cek dan unduh backup.rsc terbaru dari Backblaze B2
+# 6. Cari dan unduh file .rsc terbaru (berdasarkan waktu modifikasi) dari Backblaze B2
 if [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
-    echo "Memeriksa backup.rsc di Backblaze B2..."
-    if rclone lsf "b2:${B2_BUCKET}/backup.rsc" | grep -q "backup.rsc"; then
-        if ! rclone copyto "b2:${B2_BUCKET}/backup.rsc" /tmp/config_drive/autorun.rsc; then
-            echo "Gagal mengunduh backup dari B2!"
-            touch /tmp/config_drive/download_failed.flag
+    echo "Mencari file .rsc terbaru di Backblaze B2..."
+    if RSC_LIST=$(rclone lsf --files-only --include "*.rsc" --format "tp" "b2:${B2_BUCKET}"); then
+        LATEST_RSC=$(echo "$RSC_LIST" | sort -r | head -n 1 | cut -d';' -f2-)
+        if [ -n "$LATEST_RSC" ]; then
+            echo "Mengunduh backup terbaru: $LATEST_RSC"
+            if ! rclone copyto "b2:${B2_BUCKET}/${LATEST_RSC}" /tmp/config_drive/autorun.rsc; then
+                echo "Gagal mengunduh $LATEST_RSC dari B2!"
+                touch /tmp/config_drive/download_failed.flag
+            fi
+        else
+            echo "Belum ada file .rsc di bucket B2 (deploy perdana)."
         fi
     else
-        echo "Belum ada file backup.rsc di bucket B2 (deploy perdana)."
+        echo "Gagal membaca daftar file dari Backblaze B2!"
+        touch /tmp/config_drive/download_failed.flag
     fi
 fi
 
