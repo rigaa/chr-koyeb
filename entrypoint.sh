@@ -32,24 +32,26 @@ HTTPServer(("0.0.0.0", 8000), H).serve_forever()
 # 3. Jalankan bridge penerima backup dari CHR ke Backblaze B2 (lokal 127.0.0.1:9876)
 python3 /chr/backup_bridge.py &
 
-# 4. Jalankan Tailscale (log disimpan ke file agar Runtime Logs bersih)
+# 4. Jalankan Tailscale (IP tetap sama selama tailscaled.state ada di B2)
 mkdir -p /var/lib/tailscale
+STATE_RESTORED=0
 if [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
-    rclone copyto "b2:${B2_BUCKET}/tailscaled.state" /var/lib/tailscale/tailscaled.state 2>/dev/null || true
+    if rclone copyto "b2:${B2_BUCKET}/tailscaled.state" /var/lib/tailscale/tailscaled.state 2>/dev/null; then
+        STATE_RESTORED=1
+        echo "State Tailscale berhasil dipulihkan dari Backblaze B2."
+    fi
 fi
 
 tailscaled --tun=userspace-networking --state=/var/lib/tailscale/tailscaled.state >/var/log/tailscaled.log 2>&1 &
-sleep 3
+sleep 5
 
-if [ -n "$TS_AUTHKEY" ]; then
-    if tailscale status >/dev/null 2>&1; then
-        timeout 20s tailscale up --hostname="chr-koyeb" --accept-dns=false >/dev/null 2>&1 || true
-    else
-        timeout 20s tailscale up --authkey="$TS_AUTHKEY" --hostname="chr-koyeb" --accept-dns=false >/dev/null 2>&1 || true
-    fi
-
+if [ "$STATE_RESTORED" -eq 1 ]; then
+    timeout 20s tailscale up --hostname="chr-koyeb" --accept-dns=false >/dev/null 2>&1 || true
+elif [ -n "$TS_AUTHKEY" ]; then
+    timeout 20s tailscale up --authkey="$TS_AUTHKEY" --hostname="chr-koyeb" --accept-dns=false >/dev/null 2>&1 || true
     if tailscale status >/dev/null 2>&1 && [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
-        rclone copyto /var/lib/tailscale/tailscaled.state "b2:${B2_BUCKET}/tailscaled.state" || true
+        rclone copyto /var/lib/tailscale/tailscaled.state "b2:${B2_BUCKET}/tailscaled.state"
+        echo "State Tailscale perdana disimpan ke Backblaze B2."
     fi
 fi
 
