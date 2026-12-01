@@ -9,7 +9,7 @@ proc = subprocess.Popen(
         "-m", "256M",
         "-smp", "1",
         "-cpu", "qemu64",
-        "-hda", "/chr/chr.img",
+        "-drive", "file=/chr/chr.img,format=raw,index=0,media=disk",
         "-drive", "file=fat:rw:/chr/init_drive,format=raw",
         "-netdev", "user,id=net0",
         "-device", "virtio-net-pci,netdev=net0",
@@ -24,7 +24,7 @@ buf = b""
 step = 0
 start = time.time()
 
-while time.time() - start < 150:
+while time.time() - start < 180:
     ch = proc.stdout.read(1)
     if not ch:
         break
@@ -63,14 +63,17 @@ while time.time() - start < 150:
         step = 5
         buf = b""
     elif step == 5 and b"] >" in buf:
-        time.sleep(1)
+        time.sleep(10)
         proc.stdin.write(b"/import file-name=disk1/init.rsc\r")
+        proc.stdin.flush()
+        time.sleep(10)
+        proc.stdin.write(b"/system scheduler print\r")
+        proc.stdin.flush()
+        time.sleep(2)
+        proc.stdin.write(b"/system shutdown\r")
         proc.stdin.flush()
         step = 6
         buf = b""
-        time.sleep(4)
-        proc.stdin.write(b"/system shutdown\r")
-        proc.stdin.flush()
     elif step == 6 and b"Shutdown, yes?" in buf:
         time.sleep(0.5)
         proc.stdin.write(b"y\r")
