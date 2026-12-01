@@ -1,37 +1,54 @@
 #!/bin/bash
 set -e
 
-# 1. Konfigurasi rclone otomatis dari Environment Variables Koyeb
-export RCLONE_CONFIG_B2_TYPE="s3"
-export RCLONE_CONFIG_B2_PROVIDER="Other"
-export RCLONE_CONFIG_B2_ACCESS_KEY_ID="$B2_KEY_ID"
-export RCLONE_CONFIG_B2_SECRET_ACCESS_KEY="$B2_APP_KEY"
-export RCLONE_CONFIG_B2_ENDPOINT="$B2_ENDPOINT"
+# 1. Buat file konfigurasi rclone permanen di dalam container
+mkdir -p /root/.config/rclone
+cat <<EOF > /root/.config/rclone/rclone.conf
+[b2]
+type = s3
+provider = Other
+access_key_id = ${B2_KEY_ID}
+secret_access_key = ${B2_APP_KEY}
+endpoint = ${B2_ENDPOINT}
+EOF
 
-# 2. Dummy HTTP server (port 8000) agar Health Check Koyeb selalu Healthy
-python3 -m http.server 8000 &
+# 2. HTTP Health Check aman (port 8000) - membalas "OK" tanpa mengekspos folder
+python3 -c '
+from http.server import HTTPServer, BaseHTTPRequestHandler
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.end_headers()
+        self.wfile.write(b"OK")
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+    def log_message(self, *args):
+        pass
+HTTPServer(("0.0.0.0", 8000), H).serve_forever()
+' &
 
-# 3. Jalankan bridge penerima backup dari CHR ke Backblaze B2 (port 9876)
+# 3. Jalankan bridge penerima backup dari CHR ke Backblaze B2 (lokal 127.0.0.1:9876)
 python3 /chr/backup_bridge.py &
 
-# 4. Jalankan Tailscale (userspace networking + restore state agar IP permanen)
+# 4. Jalankan Tailscale (log disimpan ke file agar Runtime Logs bersih)
 mkdir -p /var/lib/tailscale
 if [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
     rclone copyto "b2:${B2_BUCKET}/tailscaled.state" /var/lib/tailscale/tailscaled.state 2>/dev/null || true
 fi
 
-tailscaled --tun=userspace-networking --state=/var/lib/tailscale/tailscaled.state &
+tailscaled --tun=userspace-networking --state=/var/lib/tailscale/tailscaled.state >/var/log/tailscaled.log 2>&1 &
 sleep 3
 
 if [ -n "$TS_AUTHKEY" ]; then
-    if [ -f /var/lib/tailscale/tailscaled.state ]; then
-        tailscale up --hostname="chr-koyeb" --accept-dns=false || \
-        tailscale up --authkey="$TS_AUTHKEY" --hostname="chr-koyeb" --accept-dns=false
+    if tailscale status >/dev/null 2>&1; then
+        timeout 20s tailscale up --hostname="chr-koyeb" --accept-dns=false >/dev/null 2>&1 || true
     else
-        tailscale up --authkey="$TS_AUTHKEY" --hostname="chr-koyeb" --accept-dns=false
+        timeout 20s tailscale up --authkey="$TS_AUTHKEY" --hostname="chr-koyeb" --accept-dns=false >/dev/null 2>&1 || true
     fi
 
-    if [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
+    if tailscale status >/dev/null 2>&1 && [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
         rclone copyto /var/lib/tailscale/tailscaled.state "b2:${B2_BUCKET}/tailscaled.state" || true
     fi
 fi
@@ -58,7 +75,7 @@ exec qemu-system-x86_64 \
     -m 256M \
     -smp 1 \
     -cpu qemu64 \
-    -hda /chr/chr.img \
+    -drive file=/chr/chr.img,format=raw,index=0,media=disk \
     -drive file=fat:rw:/tmp/config_drive,format=raw \
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:8291-:8291,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8080-:80 \
     -device virtio-net-pci,netdev=net0
