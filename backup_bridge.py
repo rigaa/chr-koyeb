@@ -28,15 +28,15 @@ class Handler(BaseHTTPRequestHandler):
         )
 
         if res.returncode == 0:
-            print("Backup berhasil di-upload ke Backblaze B2.")
+            print("Backup berhasil di-upload ke Backblaze B2.", flush=True)
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"OK")
         else:
-            print("Gagal upload ke B2:", res.stderr)
+            print("Gagal upload ke B2:", res.stderr, flush=True)
             self.send_response(500)
             self.end_headers()
             self.wfile.write(res.stderr.encode())
 
 if __name__ == "__main__":
-    HTTPServer(("0.0.0.0", 9876), Handler).serve_forever()
+    HTTPServer(("127.0.0.1", 9876), Handler).serve_forever()
