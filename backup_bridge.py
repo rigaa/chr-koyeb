@@ -34,6 +34,7 @@ class Handler(BaseHTTPRequestHandler):
             return
 
         length = int(self.headers.get("Content-Length", 0))
+        print(f"B2-BRIDGE: Menerima POST /upload ({length} bytes)...", flush=True)
         if length == 0:
             print("B2-BRIDGE: Payload kosong ditolak.", flush=True)
             self.send_response(400)
@@ -53,12 +54,12 @@ class Handler(BaseHTTPRequestHandler):
             shutil.copyfile(LOCAL_BACKUP, AUTORUN_FILE)
             if os.path.exists(FAILED_FLAG):
                 os.remove(FAILED_FLAG)
-            print(f"B2-BRIDGE: Backup berhasil di-upload ({length} bytes).", flush=True)
+            print(f"B2-BRIDGE: Backup berhasil di-upload ke B2 ({length} bytes).", flush=True)
             self.send_response(200)
             self.end_headers()
             self.wfile.write(b"OK")
         else:
-            print("B2-BRIDGE: Gagal upload ke B2:", res.stderr, flush=True)
+            print(f"B2-BRIDGE: Gagal upload ke B2 (rc={res.returncode}): {res.stderr}", flush=True)
             self.send_response(500)
             self.end_headers()
             self.wfile.write(res.stderr.encode())
@@ -67,4 +68,5 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 if __name__ == "__main__":
+    print("B2-BRIDGE: Listening on 0.0.0.0:9876", flush=True)
     HTTPServer(("0.0.0.0", 9876), Handler).serve_forever()
