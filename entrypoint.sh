@@ -29,10 +29,31 @@ class H(BaseHTTPRequestHandler):
 HTTPServer(("0.0.0.0", 8000), H).serve_forever()
 ' &
 
-# 3. Jalankan bridge penerima backup dari CHR ke Backblaze B2 (lokal 127.0.0.1:9876)
+# 3. Cari dan unduh file .rsc terbaru dari Backblaze B2 ke /tmp/autorun.rsc
+rm -f /tmp/autorun.rsc /tmp/download_failed.flag
+if [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
+    echo "Mencari file .rsc terbaru di Backblaze B2..."
+    if RSC_LIST=$(rclone lsf --files-only --include "*.rsc" --format "tp" "b2:${B2_BUCKET}"); then
+        LATEST_RSC=$(echo "$RSC_LIST" | sort -r | head -n 1 | cut -d';' -f2-)
+        if [ -n "$LATEST_RSC" ]; then
+            echo "Mengunduh backup terbaru: $LATEST_RSC"
+            if ! rclone copyto "b2:${B2_BUCKET}/${LATEST_RSC}" /tmp/autorun.rsc; then
+                echo "Gagal mengunduh $LATEST_RSC dari B2!"
+                touch /tmp/download_failed.flag
+            fi
+        else
+            echo "Belum ada file .rsc di bucket B2 (deploy perdana)."
+        fi
+    else
+        echo "Gagal membaca daftar file dari Backblaze B2!"
+        touch /tmp/download_failed.flag
+    fi
+fi
+
+# 4. Jalankan bridge backup & restore (lokal 127.0.0.1:9876)
 python3 /chr/backup_bridge.py &
 
-# 4. Jalankan Tailscale (IP tetap sama selama tailscaled.state ada di B2)
+# 5. Jalankan Tailscale (IP tetap sama selama tailscaled.state ada di B2)
 mkdir -p /var/lib/tailscale
 STATE_RESTORED=0
 if [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
@@ -55,36 +76,12 @@ elif [ -n "$TS_AUTHKEY" ]; then
     fi
 fi
 
-# 5. Siapkan virtual drive FAT32 untuk CHR (terbaca sebagai disk1)
-mkdir -p /tmp/config_drive
-
-# 6. Cari dan unduh file .rsc terbaru (berdasarkan waktu modifikasi) dari Backblaze B2
-if [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
-    echo "Mencari file .rsc terbaru di Backblaze B2..."
-    if RSC_LIST=$(rclone lsf --files-only --include "*.rsc" --format "tp" "b2:${B2_BUCKET}"); then
-        LATEST_RSC=$(echo "$RSC_LIST" | sort -r | head -n 1 | cut -d';' -f2-)
-        if [ -n "$LATEST_RSC" ]; then
-            echo "Mengunduh backup terbaru: $LATEST_RSC"
-            if ! rclone copyto "b2:${B2_BUCKET}/${LATEST_RSC}" /tmp/config_drive/autorun.rsc; then
-                echo "Gagal mengunduh $LATEST_RSC dari B2!"
-                touch /tmp/config_drive/download_failed.flag
-            fi
-        else
-            echo "Belum ada file .rsc di bucket B2 (deploy perdana)."
-        fi
-    else
-        echo "Gagal membaca daftar file dari Backblaze B2!"
-        touch /tmp/config_drive/download_failed.flag
-    fi
-fi
-
-# 7. Jalankan QEMU CHR + forward port Winbox (8291), SSH (2222->22), WebFig (8080->80)
+# 6. Jalankan QEMU CHR + forward port Winbox (8291), SSH (2222->22), WebFig (8080->80)
 exec qemu-system-x86_64 \
     -nographic \
     -m 256M \
     -smp 1 \
     -cpu qemu64 \
     -drive file=/chr/chr.img,format=raw,index=0,media=disk \
-    -drive file=fat:rw:/tmp/config_drive,format=raw \
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:8291-:8291,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8080-:80 \
     -device virtio-net-pci,netdev=net0
