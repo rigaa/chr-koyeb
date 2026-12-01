@@ -50,7 +50,7 @@ if [ -n "$B2_BUCKET" ] && [ -n "$B2_KEY_ID" ]; then
     fi
 fi
 
-# 4. Jalankan bridge backup & restore (lokal 127.0.0.1:9876)
+# 4. Jalankan bridge backup & restore (0.0.0.0:9876)
 python3 /chr/backup_bridge.py &
 
 # 5. Jalankan Tailscale (IP tetap sama selama tailscaled.state ada di B2)
@@ -76,12 +76,16 @@ elif [ -n "$TS_AUTHKEY" ]; then
     fi
 fi
 
-# 6. Jalankan QEMU CHR + forward port Winbox (8291), SSH (2222->22), WebFig (8080->80)
+# 6. Jalankan QEMU CHR ultra-ringan (virtio disk/net/rng, tanpa USB/VGA)
 exec qemu-system-x86_64 \
     -nographic \
-    -m 256M \
+    -vga none \
+    -machine pc,accel=tcg,usb=off,vmport=off \
+    -m 128M \
     -smp 1 \
-    -cpu qemu64 \
-    -drive file=/chr/chr.img,format=raw,index=0,media=disk \
+    -cpu max \
+    -drive file=/chr/chr.img,if=virtio,format=raw,cache=unsafe,aio=threads \
     -netdev user,id=net0,hostfwd=tcp:127.0.0.1:8291-:8291,hostfwd=tcp:127.0.0.1:2222-:22,hostfwd=tcp:127.0.0.1:8080-:80 \
-    -device virtio-net-pci,netdev=net0
+    -device virtio-net-pci,netdev=net0,romfile= \
+    -object rng-random,id=rng0,filename=/dev/urandom \
+    -device virtio-rng-pci,rng=rng0
