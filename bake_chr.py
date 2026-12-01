@@ -10,7 +10,6 @@ proc = subprocess.Popen(
         "-smp", "1",
         "-cpu", "qemu64",
         "-drive", "file=/chr/chr.img,format=raw,index=0,media=disk",
-        "-drive", "file=fat:rw:/chr/init_drive,format=raw",
         "-netdev", "user,id=net0",
         "-device", "virtio-net-pci,netdev=net0",
     ],
@@ -63,10 +62,19 @@ while time.time() - start < 180:
         step = 5
         buf = b""
     elif step == 5 and b"] >" in buf:
-        time.sleep(10)
-        proc.stdin.write(b"/import file-name=disk1/init.rsc\r")
+        time.sleep(2)
+        with open("/chr/init.rsc", "r") as f:
+            for raw_line in f:
+                line = raw_line.strip()
+                if not line or line.startswith("#"):
+                    continue
+                proc.stdin.write((line + "\r").encode())
+                proc.stdin.flush()
+                time.sleep(0.15)
+        time.sleep(2)
+        proc.stdin.write(b"/system script print\r")
         proc.stdin.flush()
-        time.sleep(10)
+        time.sleep(1)
         proc.stdin.write(b"/system scheduler print\r")
         proc.stdin.flush()
         time.sleep(2)
