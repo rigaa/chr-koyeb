@@ -1,4 +1,4 @@
-# 1. Script auto-backup ke Backblaze B2 via bridge host (mendukung file > 4KB)
+# 1. Script auto-backup ke Backblaze B2 via bridge host
 /system script add name="auto-backup-b2" source={
 :if ([:len [/file find name="restore_ok.txt"]] = 0) do={
 /log warning "B2-BACKUP: Dibatalkan karena file restore_ok.txt belum ada."
@@ -7,7 +7,7 @@
 /export terse show-sensitive file=temp-backup.rsc
 :delay 6s
 :do {
-/tool fetch url="http://10.0.2.2:9876/upload" http-method=post src-path=temp-backup.rsc http-header-field="Content-Type: text/plain" keep-result=no
+/tool fetch url="http://10.0.2.2:9876/upload" http-method=post http-header-field="Content-Type: text/plain" http-data=[/file get temp-backup.rsc contents] keep-result=no
 /log info "B2-BACKUP: Berhasil tersimpan ke Backblaze B2."
 } on-error={
 /log error "B2-BACKUP: Gagal mengirim backup ke bridge host!"
